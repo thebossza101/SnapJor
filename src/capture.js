@@ -572,9 +572,15 @@ class SnapJorCapture {
     if (timerElem) timerElem.textContent = '00:00';
 
     if (this.recordTimerInterval) clearInterval(this.recordTimerInterval);
+    // By the clock: macOS runs the timers of a hidden page less often than asked.
+    let recorded = 0;
+    let last = Date.now();
     this.recordTimerInterval = setInterval(() => {
+      const now = Date.now();
+      if (!this.isPaused) recorded += now - last;
+      last = now;
       if (!this.isPaused) {
-        this.recordSeconds++;
+        this.recordSeconds = Math.round(recorded / 1000);
         const mins = Math.floor(this.recordSeconds / 60).toString().padStart(2, '0');
         const secs = (this.recordSeconds % 60).toString().padStart(2, '0');
         const txt = `${mins}:${secs}`;

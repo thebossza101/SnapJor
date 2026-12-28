@@ -654,11 +654,13 @@ test('15. Smooth blur still hides the area where the canvas has no filter (WebKi
 
 test('16. A native recorder drives the same recording UI and hands over a file', async () => {
   const calls = [];
+  let tick;
+  let clock = 0;
   const element = () => ({ style: {}, classList: { add() {}, remove() {} }, addEventListener() {}, play: async () => {}, pause() {} });
   const elements = { 'modal-video-preview': element(), 'preview-video-player': element() };
   const recorder = { state: 'recording', stop() { this.state = 'inactive'; this.onstop({ path: '/r.mp4', url: 'asset://r.mp4' }); } };
   const sandbox = {
-    console, setInterval: () => 1, clearInterval() {},
+    console, setInterval: (run) => { tick = run; return 1; }, clearInterval() {}, Date: { now: () => clock },
     document: { getElementById: (id) => elements[id] || null, querySelector: () => null },
     window: { addEventListener() {}, snapjorAPI: { showRecorderHud: async () => calls.push('show'), hideRecorderHud: async () => calls.push('hide'), createRecorder: async () => recorder } }
   };
@@ -666,6 +668,8 @@ test('16. A native recorder drives the same recording UI and hands over a file',
   vm.runInContext(`${readText('src/capture.js')}\n;globalThis.Capture = SnapJorCapture;`, sandbox);
   const capture = new sandbox.Capture({ showToast: (text) => calls.push(text) });
   await capture.startRecording();
+  const secondsAt = (time, paused) => { clock = time; capture.isPaused = paused; tick(); return capture.recordSeconds; };
+  assert.deepEqual([secondsAt(2000, false), secondsAt(7000, true), secondsAt(9000, false)], [2, 2, 4], 'late ticks count in full, a pause does not');
   capture.stopRecording();
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual([calls[0], calls.at(-1)], ['show', 'hide']);
