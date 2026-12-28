@@ -1,6 +1,7 @@
 //! Capture history, JSON settings and the searchable memory index.
 //! File formats match the Windows app, so a captures folder can be copied between the two.
-use crate::image_ops::{decode, encode_png};
+use crate::clipboard::to_png;
+use crate::image_ops::decode;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use chrono::{Local, TimeZone};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -93,14 +94,6 @@ fn sorted(list: Vec<Value>) -> Vec<Value> {
     let mut out = list;
     out.sort_by_key(|v| std::cmp::Reverse(key(v)));
     out
-}
-
-/// Opened and dropped pictures can be JPEG, WebP or GIF, or HEIC and TIFF through macOS, but the library holds PNG files.
-fn as_png(bytes: Vec<u8>) -> Res<Vec<u8>> {
-    if png_size(&bytes).is_some() {
-        return Ok(bytes);
-    }
-    decode(&bytes).and_then(|image| encode_png(&image.to_rgba8())).or_else(|_| crate::clipboard::to_png(&bytes))
 }
 
 fn safe_id(id: &str) -> Option<String> {
@@ -218,7 +211,7 @@ impl Store {
     }
 
     pub fn save_capture(&self, url: &str) -> Res<Value> {
-        let png = as_png(decode_data_url(url)?)?;
+        let png = to_png(&decode_data_url(url)?)?;
         let record = self.save_png(&png)?;
         let thumb = self.write_thumb(&id_of(&record), &png).unwrap_or_else(|_| url.to_owned());
         Ok(with(&record, json!({ "thumbDataUrl": thumb, "dataUrl": url, "isThumbOnly": false })))
@@ -257,7 +250,7 @@ impl Store {
     pub fn update_capture(&self, id: &str, url: &str, project: Option<&Value>) -> Res<Value> {
         let list = self.list()?;
         let item = list.iter().find(|i| id_of(i) == id).ok_or("Item not found")?;
-        let png = as_png(decode_data_url(url)?)?;
+        let png = to_png(&decode_data_url(url)?)?;
         write_atomic(&self.capture_path(item).ok_or("File not found")?, &png)?;
         let path = self.project_path(id).ok_or("Invalid capture id")?;
         match project {
@@ -537,7 +530,7 @@ mod tests {
         image::RgbImage::new(8, 4).write_to(&mut jpg, image::ImageFormat::Jpeg).unwrap();
         let saved = store.save_capture(&data_url("image/jpeg", jpg.get_ref())).unwrap();
         assert_eq!(png_file_size(&store.capture_path(&saved).unwrap()), Some((8, 4)));
-        let png = objc2_foundation::NSData::with_bytes(&encode_png(&image::RgbaImage::new(6, 3)).unwrap());
+        let png = objc2_foundation::NSData::with_bytes(&crate::image_ops::encode_png(&image::RgbaImage::new(6, 3)).unwrap());
         let tiff = objc2_app_kit::NSBitmapImageRep::imageRepWithData(&png).unwrap().TIFFRepresentation().unwrap().to_vec();
         let from_tiff = store.save_capture(&data_url("image/tiff", &tiff)).unwrap();
         assert_eq!(png_file_size(&store.capture_path(&from_tiff).unwrap()), Some((6, 3)));

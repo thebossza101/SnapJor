@@ -53,10 +53,11 @@ impl Segment {
     /// Returns once the file is complete on disk.
     fn finish(self) -> Res<()> {
         self.stopping.store(true, Ordering::SeqCst);
-        self.stream.remove_recording_output(&self.output).map_err(err)?;
+        // Fails when macOS has ended the recording already, and the file still has to be complete.
+        let removed = self.stream.remove_recording_output(&self.output).map_err(err);
         let result = self.done.recv_timeout(FINISH_TIMEOUT).map_err(|_| "The video file was not finished in time")?;
         self.stream.stop_capture().map_err(err)?;
-        result
+        removed.and(result)
     }
 }
 
