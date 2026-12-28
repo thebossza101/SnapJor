@@ -74,7 +74,6 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Res<()> {
     // Unique, because several threads can save the same file at once.
     static COUNT: AtomicUsize = AtomicUsize::new(0);
     let tmp = path.with_file_name(format!(".{name}.{}-{}.tmp", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed)));
-    let _ = fs::remove_file(&tmp); // left over from a crash, and `mode` only applies to a new file
     let write = || {
         fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?.write_all(bytes)?;
         if let Ok(old) = fs::metadata(path) {
@@ -82,7 +81,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Res<()> {
         }
         fs::rename(&tmp, path)
     };
-    write().map_err(err)
+    write().inspect_err(|_| drop(fs::remove_file(&tmp))).map_err(err)
 }
 
 fn sorted(list: Vec<Value>) -> Vec<Value> {
@@ -96,9 +95,12 @@ fn sorted(list: Vec<Value>) -> Vec<Value> {
     out
 }
 
-/// Opened and dropped pictures can be JPEG, WebP or GIF, but the library holds PNG files.
+/// Opened and dropped pictures can be JPEG, WebP or GIF, or HEIC and TIFF through macOS, but the library holds PNG files.
 fn as_png(bytes: Vec<u8>) -> Res<Vec<u8>> {
-    if png_size(&bytes).is_some() { Ok(bytes) } else { encode_png(&decode(&bytes)?.to_rgba8()) }
+    if png_size(&bytes).is_some() {
+        return Ok(bytes);
+    }
+    decode(&bytes).and_then(|image| encode_png(&image.to_rgba8())).or_else(|_| crate::clipboard::to_png(&bytes))
 }
 
 fn safe_id(id: &str) -> Option<String> {
@@ -522,6 +524,9 @@ mod tests {
             }
         });
         assert_eq!(store.config("a.json", json!({}))["i"], 99);
+        fs::create_dir(dir.path().join("folder.json")).unwrap();
+        assert!(store.save_config("folder.json", &json!({})).is_err());
+        assert!(fs::read_dir(dir.path()).unwrap().all(|f| !f.unwrap().file_name().to_string_lossy().ends_with(".tmp")));
     }
 
     #[test]
@@ -532,6 +537,11 @@ mod tests {
         image::RgbImage::new(8, 4).write_to(&mut jpg, image::ImageFormat::Jpeg).unwrap();
         let saved = store.save_capture(&data_url("image/jpeg", jpg.get_ref())).unwrap();
         assert_eq!(png_file_size(&store.capture_path(&saved).unwrap()), Some((8, 4)));
+        let png = objc2_foundation::NSData::with_bytes(&encode_png(&image::RgbaImage::new(6, 3)).unwrap());
+        let tiff = objc2_app_kit::NSBitmapImageRep::imageRepWithData(&png).unwrap().TIFFRepresentation().unwrap().to_vec();
+        let from_tiff = store.save_capture(&data_url("image/tiff", &tiff)).unwrap();
+        assert_eq!(png_file_size(&store.capture_path(&from_tiff).unwrap()), Some((6, 3)));
+        store.delete(&[id_of(&from_tiff)]).unwrap();
         assert!(store.save_capture(&data_url("image/jpeg", b"nonsense")).is_err());
         fs::write(store.capture_path(&saved).unwrap(), b"broken").unwrap();
         fs::remove_file(store.thumb_path(&id_of(&saved)).unwrap()).unwrap();

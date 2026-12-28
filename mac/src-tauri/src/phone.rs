@@ -293,6 +293,12 @@ mod tests {
         assert_eq!(post("/upload?token=SECRET", b"text".to_vec()).unwrap(), 400);
         // The server may answer 413 or hang up while the rest is still being sent.
         assert!(post("/upload?token=SECRET", vec![0; LIMIT + 10]).map_or(true, |s| s == 413));
+        let stuck = || {
+            let mut phone = std::net::TcpStream::connect(server.server_addr().to_ip().unwrap()).unwrap();
+            std::io::Write::write_all(&mut phone, b"POST /upload HTTP/1.1\r\nHost: x\r\nContent-Length: 100000\r\n\r\nabc").unwrap();
+            phone
+        };
+        let _stuck: Vec<_> = (0..8).map(|_| stuck()).collect();
         assert_eq!(http.get(format!("{base}/")).send().unwrap().status(), 403);
         assert!(http.get(format!("{base}/?token=SECRET")).send().unwrap().text().unwrap().contains("\"SECRET\""));
         assert_eq!(*got.lock().unwrap(), ["ก.png"]);

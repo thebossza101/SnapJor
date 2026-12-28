@@ -6,6 +6,7 @@ use objc2_core_graphics::*;
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString};
 use screencapturekit::cv::{CVPixelBuffer, CVPixelBufferLockFlags};
 use screencapturekit::prelude::*;
+use screencapturekit::stream::delegate_trait::StreamCallbacks;
 use screencapturekit::screenshot_manager::{CGImageExt, SCScreenshotManager};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
@@ -187,14 +188,18 @@ impl Drop for Live {
     }
 }
 
-/// Stream filter and size for a video of the whole display.
-pub fn video_stream(display: &Display, hide: &[u32], microphone: bool) -> Res<SCStream> {
+/// Stream filter and size for a video of the whole display. `ended` runs when macOS stops it, not after `stop_capture`.
+pub fn video_stream(display: &Display, hide: &[u32], microphone: bool, ended: impl Fn() + Send + Sync + 'static) -> Res<SCStream> {
     let b = display.bounds;
     // H.264 needs even sizes, and 4K keeps the encoder within its limits.
     let fit = (3840.0 / (b.w * display.scale)).min(2160.0 / (b.h * display.scale)).min(1.0) * display.scale;
     let even = |n: f64| (n * fit / 2.0).round() * 2.0;
     let config = config(even(b.w), even(b.h))?.with_shows_cursor(true).with_fps(30).with_captures_microphone(microphone).map_err(err)?;
-    SCStream::new(&filter(display.id, hide)?, &config).map_err(err)
+    let events = StreamCallbacks::new().on_error(move |e| {
+        eprintln!("[snapjor] macOS ended the recording: {e}");
+        ended();
+    });
+    SCStream::new_with_delegate(&filter(display.id, hide)?, &config, events).map_err(err)
 }
 
 #[cfg(test)]

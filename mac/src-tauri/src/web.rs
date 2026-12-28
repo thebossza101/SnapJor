@@ -4,8 +4,6 @@ use std::io::Read;
 use std::sync::Arc;
 use tiny_http::{Header, Request, Response, Server};
 
-const WORKERS: usize = 4;
-
 pub fn header<'a>(request: &'a Request, name: &'static str) -> &'a str {
     request.headers().iter().find(|h| h.field.equiv(name)).map_or("", |h| h.value.as_str())
 }
@@ -39,24 +37,24 @@ impl Reply {
     }
 }
 
-/// Answer requests until `server.unblock()` has been called once per worker (see `stop`).
+/// Answer requests until `stop`. A thread for each, so a stuck upload holds up nobody else.
 pub fn serve(server: Arc<Server>, handle: impl Fn(&mut Request) -> Reply + Send + Sync + 'static) {
     let handle = Arc::new(handle);
-    for _ in 0..WORKERS {
-        let (server, handle) = (server.clone(), handle.clone());
-        std::thread::spawn(move || {
-            while let Ok(mut request) = server.recv() {
+    std::thread::spawn(move || {
+        while let Ok(mut request) = server.recv() {
+            let handle = handle.clone();
+            std::thread::spawn(move || {
                 let reply = handle(&mut request);
                 let headers = [("Content-Type", reply.kind), ("Cache-Control", "no-store")];
                 let headers = headers.iter().filter_map(|(k, v)| Header::from_bytes(*k, *v).ok()).collect();
                 let len = reply.body.len();
                 // A client that has gone away is no problem of ours.
                 let _ = request.respond(Response::new(reply.status.into(), headers, std::io::Cursor::new(reply.body), Some(len), None));
-            }
-        });
-    }
+            });
+        }
+    });
 }
 
 pub fn stop(server: &Server) {
-    (0..WORKERS).for_each(|_| server.unblock());
+    server.unblock();
 }

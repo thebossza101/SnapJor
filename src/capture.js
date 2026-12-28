@@ -577,7 +577,7 @@ class SnapJorCapture {
     let last = Date.now();
     this.recordTimerInterval = setInterval(() => {
       const now = Date.now();
-      if (!this.isPaused) recorded += now - last;
+      if (!this.isPaused) recorded += Math.min(now - last, 60000); // a longer gap is sleep
       last = now;
       if (!this.isPaused) {
         this.recordSeconds = Math.round(recorded / 1000);

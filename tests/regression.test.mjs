@@ -669,7 +669,7 @@ test('16. A native recorder drives the same recording UI and hands over a file',
   const capture = new sandbox.Capture({ showToast: (text) => calls.push(text) });
   await capture.startRecording();
   const secondsAt = (time, paused) => { clock = time; capture.isPaused = paused; tick(); return capture.recordSeconds; };
-  assert.deepEqual([secondsAt(2000, false), secondsAt(7000, true), secondsAt(9000, false)], [2, 2, 4], 'late ticks count in full, a pause does not');
+  assert.deepEqual([secondsAt(2000, false), secondsAt(7000, true), secondsAt(9000, false), secondsAt(3609000, false)], [2, 2, 4, 64], 'late ticks count in full, a pause and sleep do not');
   capture.stopRecording();
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual([calls[0], calls.at(-1)], ['show', 'hide']);

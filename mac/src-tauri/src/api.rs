@@ -245,7 +245,7 @@ fn record(app: &App, channel: &str) -> Res<Value> {
                 return Err("SnapJor needs Screen Recording permission (System Settings > Privacy & Security)".into());
             }
             let display = *displays().first().ok_or("No display found")?;
-            *slot = Some(Recorder::start(display, app::hidden_from_capture(app), &recordings(&core))?);
+            *slot = Some(Recorder::start(app, display, app::hidden_from_capture(app), &recordings(&core))?);
             Ok(Value::Null)
         }
         "recorder-stop" => Ok(json!(slot.take().ok_or("Nothing is being recorded")?.stop()?)),

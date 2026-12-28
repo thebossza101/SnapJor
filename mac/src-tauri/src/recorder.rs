@@ -1,4 +1,5 @@
 //! Screen video as MP4. A pause ends one segment and a resume starts the next; they are joined at the end.
+use crate::app::{send, App};
 use crate::screen::{video_stream, Display};
 use crate::store::{err, Res};
 use block2::RcBlock;
@@ -9,8 +10,10 @@ use objc2_core_media::{kCMTimeZero, CMTimeRange};
 use objc2_foundation::*;
 use screencapturekit::prelude::SCStream;
 use screencapturekit::recording_output::*;
+use serde_json::json;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
 const FINISH_TIMEOUT: Duration = Duration::from_secs(20);
@@ -19,24 +22,37 @@ struct Segment {
     stream: SCStream,
     output: SCRecordingOutput,
     done: mpsc::Receiver<Res<()>>,
+    stopping: Arc<AtomicBool>,
 }
 
 impl Segment {
-    fn start(display: &Display, hide: &[u32], microphone: bool, path: &Path) -> Res<Self> {
+    fn start(app: &App, display: &Display, hide: &[u32], microphone: bool, path: &Path) -> Res<Self> {
         let config = SCRecordingOutputConfiguration::new().map_err(err)?.with_output_url(path).map_err(err)?
             .with_video_codec(SCRecordingOutputCodec::H264).with_output_file_type(SCRecordingOutputFileType::MP4);
         let (tx, done) = mpsc::channel();
         let failed = tx.clone();
-        let events = RecordingCallbacks::new().on_finish(move || drop(tx.send(Ok(())))).on_fail(move |e| drop(failed.send(Err(e))));
+        // macOS can end the recording itself, for example from its button in the menu bar. That is the same as pressing Stop.
+        let stopping = Arc::new(AtomicBool::new(false));
+        let (app, asked) = (app.clone(), stopping.clone());
+        let ended = Arc::new(move || {
+            if !asked.load(Ordering::SeqCst) {
+                send(&app, "main", "recorder-hud-action-forward", json!("stop"));
+            }
+        });
+        let (finished, broken) = (ended.clone(), ended.clone());
+        let events = RecordingCallbacks::new()
+            .on_finish(move || { let _ = tx.send(Ok(())); finished(); })
+            .on_fail(move |e| { let _ = failed.send(Err(e)); broken(); });
         let output = SCRecordingOutput::new_with_delegate(&config, events).ok_or("Screen recording needs macOS 15 or later")?;
-        let stream = video_stream(display, hide, microphone)?;
+        let stream = video_stream(display, hide, microphone, move || ended())?;
         stream.add_recording_output(&output).map_err(err)?;
         stream.start_capture().map_err(err)?;
-        Ok(Self { stream, output, done })
+        Ok(Self { stream, output, done, stopping })
     }
 
     /// Returns once the file is complete on disk.
     fn finish(self) -> Res<()> {
+        self.stopping.store(true, Ordering::SeqCst);
         self.stream.remove_recording_output(&self.output).map_err(err)?;
         let result = self.done.recv_timeout(FINISH_TIMEOUT).map_err(|_| "The video file was not finished in time")?;
         self.stream.stop_capture().map_err(err)?;
@@ -45,6 +61,7 @@ impl Segment {
 }
 
 pub struct Recorder {
+    app: App,
     display: Display,
     hide: Vec<u32>,
     microphone: bool,
@@ -54,9 +71,9 @@ pub struct Recorder {
 }
 
 impl Recorder {
-    pub fn start(display: Display, hide: Vec<u32>, dir: &Path) -> Res<Self> {
+    pub fn start(app: &App, display: Display, hide: Vec<u32>, dir: &Path) -> Res<Self> {
         std::fs::create_dir_all(dir).map_err(err)?;
-        let mut recorder = Self { display, hide, microphone: microphone_allowed(), dir: dir.into(), parts: vec![], current: None };
+        let mut recorder = Self { app: app.clone(), display, hide, microphone: microphone_allowed(), dir: dir.into(), parts: vec![], current: None };
         recorder.resume()?;
         Ok(recorder)
     }
@@ -64,7 +81,7 @@ impl Recorder {
     pub fn resume(&mut self) -> Res<()> {
         if self.current.is_none() {
             let path = self.dir.join(format!("part-{}-{}.mp4", crate::store::now_ms(), self.parts.len()));
-            self.current = Some(Segment::start(&self.display, &self.hide, self.microphone, &path)?);
+            self.current = Some(Segment::start(&self.app, &self.display, &self.hide, self.microphone, &path)?);
             self.parts.push(path);
         }
         Ok(())
