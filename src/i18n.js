@@ -581,6 +581,24 @@
     }
   };
 
+  // Texts that differ in the macOS app
+  if (window.snapjorAPI?.platform === 'darwin') {
+    Object.assign(DICT.th, {
+      'modal.videoSave': '💾 บันทึกไฟล์วิดีโอ (.mp4)...',
+      'modal.hkPrtScTip': '<strong>คีย์บอร์ดของ Mac:</strong> <code>Ctrl</code> คือปุ่ม <code>control ⌃</code> และใช้ <code>Cmd ⌘</code> ได้ด้วย โดยคลิกช่องแล้วกดปุ่มที่ต้องการ ส่วน <code>PrintScreen</code> ใช้ได้เฉพาะคีย์บอร์ดภายนอกบางรุ่น',
+      'modal.psFirewall': '🛡️ ข้อมูลวิ่งเฉพาะใน Wi-Fi วงเดียวกัน ไม่ผ่านอินเทอร์เน็ต — หากเปิดครั้งแรกแล้ว macOS ถามเรื่องการเชื่อมต่อขาเข้า ให้กด <strong>Allow</strong> ครับ'
+    });
+    Object.assign(DICT.en, {
+      'modal.videoSave': '💾 Save Video (.mp4)...',
+      'modal.hkPrtScTip': '<strong>Mac keyboards:</strong> <code>Ctrl</code> is the <code>control ⌃</code> key, and <code>Cmd ⌘</code> works too: click a field and press the keys. <code>PrintScreen</code> works only on some external keyboards.',
+      'modal.psFirewall': '🛡️ Data stays on your Wi-Fi network and never goes through the internet. If macOS asks about incoming connections the first time, choose <strong>Allow</strong>.'
+    });
+    document.addEventListener('DOMContentLoaded', () => {
+      document.getElementById('phone-sync-firewall-tip')?.setAttribute('data-i18n-html', 'modal.psFirewall');
+      apply();
+    });
+  }
+
   let currentLang = (localStorage.getItem('snapjor_lang') === 'en') ? 'en' : 'th';
 
   function t(key, vars = null) {

@@ -1409,30 +1409,34 @@
         const targetW = Math.round(liveBounds.width * liveScale);
         const targetH = Math.round(liveBounds.height * liveScale);
 
-        liveStream = await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: {
-            mandatory: {
-              chromeMediaSource: 'desktop',
-              chromeMediaSourceId: liveSourceId,
-              minWidth: targetW,
-              maxWidth: targetW,
-              minHeight: targetH,
-              maxHeight: targetH,
-              maxFrameRate: 30
+        if (window.snapjorAPI?.openLiveSource) {
+          ({ stream: liveStream, video: liveVideo } = await window.snapjorAPI.openLiveSource(liveSourceId));
+        } else {
+          liveStream = await navigator.mediaDevices.getUserMedia({
+            audio: false,
+            video: {
+              mandatory: {
+                chromeMediaSource: 'desktop',
+                chromeMediaSourceId: liveSourceId,
+                minWidth: targetW,
+                maxWidth: targetW,
+                minHeight: targetH,
+                maxHeight: targetH,
+                maxFrameRate: 30
+              }
             }
-          }
-        });
+          });
 
-        liveVideo = document.createElement('video');
-        liveVideo.muted = true;
-        liveVideo.autoplay = true;
-        liveVideo.srcObject = liveStream;
-        await new Promise((resolve) => {
-          liveVideo.onloadedmetadata = () => {
-            liveVideo.play().then(resolve).catch(resolve);
-          };
-        });
+          liveVideo = document.createElement('video');
+          liveVideo.muted = true;
+          liveVideo.autoplay = true;
+          liveVideo.srcObject = liveStream;
+          await new Promise((resolve) => {
+            liveVideo.onloadedmetadata = () => {
+              liveVideo.play().then(resolve).catch(resolve);
+            };
+          });
+        }
         // Give DWM 140ms to ensure dark veil is completely gone before Frame 0
         await new Promise(r => setTimeout(r, 140));
       } catch (err) {
