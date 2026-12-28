@@ -5,12 +5,14 @@ use crate::recorder::Recorder;
 use crate::screen::{self, Rect};
 use crate::snip::Snip;
 use crate::store::{err, now_ms, text, Res, Store};
+use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGMouseButton};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU16, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
+use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::{ActivationPolicy, Emitter, EventTarget, LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 pub type App = tauri::AppHandle;
@@ -72,6 +74,23 @@ pub fn set_frame(window: &WebviewWindow, r: Rect) -> Res<()> {
     window.set_position(LogicalPosition::new(r.x, r.y)).map_err(err)
 }
 
+/// Moves the window with the pointer until the button is up. AppKit's own drag needs the click as the current event,
+/// and that is gone when the page's call arrives.
+pub fn drag(app: &App, window: &WebviewWindow, grip: &Value) -> Res<()> {
+    let (Some(x), Some(y)) = (grip["x"].as_f64(), grip["y"].as_f64()) else { return Err("x and y are required".into()) };
+    let mut last = None;
+    while CGEventSource::button_state(CGEventSourceStateID::CombinedSessionState, CGMouseButton::Left) {
+        let now = screen::cursor();
+        if last.replace(now) != Some(now) {
+            // Not under the menu bar, where the title bar could not be reached again.
+            let top = work_area(app, now)?.y;
+            window.set_position(LogicalPosition::new(now.0 - x, (now.1 - y).max(top))).map_err(err)?;
+        }
+        std::thread::sleep(Duration::from_millis(8));
+    }
+    Ok(())
+}
+
 /// The part of the display holding `point` that the menu bar and the Dock leave free.
 pub fn work_area(app: &App, point: (f64, f64)) -> Res<Rect> {
     let display = screen::display_at(point)?;
@@ -89,6 +108,7 @@ fn window<'a>(app: &'a App, label: &str, page: &str, r: Rect) -> WebviewWindowBu
         .initialization_script(BRIDGE_JS)
         .on_navigation(|url| url.scheme() == "tauri")
         .position(r.x, r.y).inner_size(r.w, r.h)
+        .background_throttling(BackgroundThrottlingPolicy::Disabled) // the hidden editor runs the recording
         .decorations(false).visible(false).accept_first_mouse(true)
 }
 

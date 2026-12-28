@@ -10,8 +10,7 @@
   const calls = {
     minimize: 'window-minimize', maximize: 'window-maximize', close: 'window-close', quit: 'app-quit',
     hideWindow: 'hide-window', showWindow: 'show-window',
-    startDesktopSnip: 'start-desktop-snip', getSnipData: 'get-snip-data', startCrossDrag: 'start-cross-drag',
-    finishCrossDrag: 'finish-cross-drag', cancelCrossDrag: 'cancel-cross-drag', enterLiveScrollMode: 'enter-live-scroll-mode',
+    startDesktopSnip: 'start-desktop-snip', getSnipData: 'get-snip-data', cancelCrossDrag: 'cancel-cross-drag', enterLiveScrollMode: 'enter-live-scroll-mode',
     setSnipperMouseIgnore: 'set-snipper-mouse-ignore', sendScrollStep: 'send-scroll-step',
     startContinuousScroll: 'start-continuous-scroll', stopContinuousScroll: 'stop-continuous-scroll',
     finishSnip: 'finish-snip', cancelSnip: 'cancel-snip', captureSource: 'capture-source',
@@ -98,6 +97,25 @@
     };
     return recorder;
   };
+
+  // Where the button went down or up: the pointer has moved on by the time Rust hears of it.
+  let button = null;
+  for (const type of ['pointerdown', 'pointerup']) {
+    window.addEventListener(type, (e) => { button = { x: e.clientX, y: e.clientY }; }, true);
+  }
+  api.startCrossDrag = () => call('start-cross-drag')(button);
+  api.finishCrossDrag = () => call('finish-cross-drag')(button);
+
+  // One at a time, so an older autosave cannot land after a newer one.
+  let last = Promise.resolve();
+  for (const name of ['saveCaptureToHistory', 'updateCaptureInHistory', 'togglePinCaptureInHistory', 'deleteCaptureFromHistory', 'clearCapturesHistory']) {
+    const send = api[name];
+    api[name] = (...args) => {
+      const result = last.then(() => send(...args));
+      last = result.catch(() => {});
+      return result;
+    };
+  }
   window.snapjorAPI = api;
 
   // WKWebView here has no confirm(); a synchronous request keeps it blocking for the callers.
@@ -122,7 +140,7 @@
   const NO_DRAG = 'button, input, select, textarea, a, label, .pin-toolbar, .pin-ctx-menu, #pin-ctx-menu';
   window.addEventListener('mousedown', (e) => {
     if (e.button !== 0 || !e.target.closest(DRAG) || e.target.closest(NO_DRAG)) return;
-    if (e.detail === 1) call('start-dragging')();
+    if (e.detail === 1) call('start-dragging')(button);
     else if (e.detail === 2 && view.label === 'main') api.maximize();
   });
 })();

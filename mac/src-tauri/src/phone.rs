@@ -298,4 +298,10 @@ mod tests {
         assert_eq!(*got.lock().unwrap(), ["ก.png"]);
         web::stop(&server);
     }
+
+    #[test]
+    fn the_page_is_the_one_the_windows_app_serves() {
+        let windows = include_str!("../../../src/phone-sync-server.js").replace("\r\n", "\n");
+        assert!(windows.contains(PAGE.trim_end().replace("\"{{TOKEN}}\"", "${JSON.stringify(safeToken)}").as_str()));
+    }
 }

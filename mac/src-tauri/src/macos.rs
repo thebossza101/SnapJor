@@ -5,7 +5,7 @@ use crate::store::{err, Res};
 use block2::RcBlock;
 use objc2::MainThreadMarker;
 use objc2_app_kit::*;
-use objc2_foundation::{NSNotification, NSString};
+use objc2_foundation::NSNotification;
 use serde_json::json;
 use std::ptr::NonNull;
 use std::sync::atomic::Ordering;
@@ -104,15 +104,4 @@ fn forward_pointer(app: &App) {
         }
         *was_inside = inside;
     }
-}
-
-/// Blocks until answered. Main thread only.
-pub fn ask(message: &str, english: bool) -> bool {
-    let Some(mtm) = MainThreadMarker::new() else { return false };
-    let alert = NSAlert::new(mtm);
-    alert.setMessageText(&NSString::from_str("SnapJor"));
-    alert.setInformativeText(&NSString::from_str(message));
-    alert.addButtonWithTitle(&NSString::from_str(if english { "OK" } else { "ตกลง" }));
-    alert.addButtonWithTitle(&NSString::from_str(if english { "Cancel" } else { "ยกเลิก" }));
-    alert.runModal() == NSAlertFirstButtonReturn
 }

@@ -1,11 +1,12 @@
 //! Global shortcuts, kept in the format the settings page uses on Windows.
 use crate::app::{self, log, App, Core};
+use crate::macos::on_main;
 use crate::snip;
 use crate::store::{err, Res};
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 use tauri::Manager;
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcut, GlobalShortcutExt, ShortcutState};
 
 const FILE: &str = "shortcuts.json";
 
@@ -33,22 +34,32 @@ pub fn label(accelerator: &str) -> String {
     native(accelerator).replace("Control", "Ctrl").replace("Command", "Cmd")
 }
 
+/// Always on the main thread: the plugin holds a lock while it waits for that thread, where a key press needs the same lock.
+fn plugin<T: Send + 'static>(app: &App, f: impl FnOnce(&GlobalShortcut<tauri::Wry>) -> Result<T, tauri_plugin_global_shortcut::Error> + Send + 'static) -> Res<T> {
+    let handle = app.clone();
+    on_main(app, move || f(handle.global_shortcut()).map_err(err))?
+}
+
 fn bind(app: &App, keys: &str, run: fn(&App) -> Res<()>) -> bool {
-    let bound = app.global_shortcut().on_shortcut(native(keys).as_str(), move |app, _, event| {
-        if event.state == ShortcutState::Pressed {
-            // The handler runs on the main thread, which the capture needs free.
-            let app = app.clone();
-            std::thread::spawn(move || log("shortcut", run(&app)));
-        }
+    let keys = native(keys);
+    let bound = plugin(app, move |shortcuts| {
+        shortcuts.on_shortcut(keys.as_str(), move |app, _, event| {
+            if event.state == ShortcutState::Pressed {
+                // The handler runs on the main thread, which the capture needs free.
+                let app = app.clone();
+                std::thread::spawn(move || log("shortcut", run(&app)));
+            }
+        })
     });
-    log(keys, bound.as_ref().map(drop).map_err(err));
-    bound.is_ok()
+    let ok = bound.is_ok();
+    log("shortcut", bound);
+    ok
 }
 
 pub fn register(app: &App) -> Value {
     let core = app.state::<Core>();
     core.shortcuts_paused.store(false, Ordering::Relaxed);
-    log("clear shortcuts", app.global_shortcut().unregister_all().map_err(err));
+    log("clear shortcuts", plugin(app, |s| s.unregister_all()));
     let cfg = config(&core);
     let key = |k: &str| cfg[k].as_str().unwrap_or_default().to_owned();
     json!({
@@ -71,18 +82,18 @@ pub fn pause(app: &App, paused: bool) -> Res<Value> {
     let core = app.state::<Core>();
     if paused {
         core.shortcuts_paused.store(true, Ordering::Relaxed);
-        app.global_shortcut().unregister_all().map_err(err)?;
+        plugin(app, |s| s.unregister_all())?;
     } else if core.shortcuts_paused.load(Ordering::Relaxed) {
         register(app);
     }
     Ok(json!({ "success": true, "paused": paused }))
 }
 
-fn temporary(app: &App, key: &str, on: bool, run: fn(&App) -> Res<()>) {
-    let shortcuts = app.global_shortcut();
-    match (on, shortcuts.is_registered(key)) {
+fn temporary(app: &App, key: &'static str, on: bool, run: fn(&App) -> Res<()>) {
+    let registered = plugin(app, move |s| Ok(s.is_registered(key))).unwrap_or(false);
+    match (on, registered) {
         (true, false) => drop(bind(app, key, run)),
-        (false, true) => log(key, shortcuts.unregister(key).map_err(err)),
+        (false, true) => log(key, plugin(app, move |s| s.unregister(key))),
         _ => {}
     }
 }

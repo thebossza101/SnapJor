@@ -23,6 +23,7 @@ use store::{Res, Store};
 use tauri::http::Response;
 use tauri::{Manager, RunEvent, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
 const HIDDEN: &str = "--hidden";
 
@@ -45,8 +46,11 @@ fn main() {
             let app = context.app_handle().clone();
             let message = String::from_utf8_lossy(request.body()).into_owned();
             std::thread::spawn(move || {
-                let english = app::english(&app.state::<Core>().store);
-                let yes = macos::on_main(&app, move || macos::ask(&message, english)).unwrap_or(false);
+                let mut dialog = app.dialog().message(message).title("SnapJor").buttons(MessageDialogButtons::OkCancel);
+                if let Some(main) = app.get_webview_window("main") {
+                    dialog = dialog.parent(&main);
+                }
+                let yes = dialog.blocking_show();
                 let reply = Response::builder().header("Access-Control-Allow-Origin", "*").body(if yes { "yes" } else { "no" }.as_bytes().to_vec());
                 responder.respond(reply.unwrap_or_default());
             });

@@ -58,12 +58,12 @@ fn dispatch(app: &App, window: &WebviewWindow, channel: &str, arg: &Value) -> Re
         "app-quit" => { app.exit(0); Ok(Value::Null) }
         "hide-window" => done(app::hide_main(app).map(|_| app::settle())),
         "show-window" => done(app::show_main(app)),
-        "start-dragging" => done(window.start_dragging().map_err(err)),
+        "start-dragging" => done(app::drag(app, window, arg)),
 
         "start-desktop-snip" => done(snip::start(app, if word.is_empty() { "all-in-one" } else { word })),
         "get-snip-data" => Ok(snip::data(app, window.label())),
-        "start-cross-drag" => Ok(snip::drag_start(app)),
-        "finish-cross-drag" => Ok(snip::drag_finish(app)),
+        "start-cross-drag" => Ok(snip::drag_start(app, window, arg)),
+        "finish-cross-drag" => Ok(snip::drag_finish(app, window, arg)),
         "cancel-cross-drag" => { snip::drag_cancel(app); Ok(Value::Null) }
         "enter-live-scroll-mode" => snip::live_enter(app, window, arg),
         "start-live" => done(snip::live_start(app, window)),
@@ -92,7 +92,11 @@ fn dispatch(app: &App, window: &WebviewWindow, channel: &str, arg: &Value) -> Re
         "widget-action" => done(widget::action(app, word)),
 
         "get-autostart-status" => Ok(json!(tray::autostart(app))),
-        "set-autostart" => Ok(json!(tray::set_autostart(app, arg == true)?)),
+        // The page reads any object as "on", so a failure answers with the real state.
+        "set-autostart" => {
+            app::log(channel, tray::set_autostart(app, arg == true));
+            Ok(json!(tray::autostart(app)))
+        }
         "get-shortcuts-config" => Ok(hotkeys::config(&core)),
         "set-shortcuts-config" => hotkeys::save(app, arg),
         "reset-shortcuts-config" => hotkeys::save(app, &hotkeys::defaults()),

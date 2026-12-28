@@ -75,13 +75,19 @@ impl Recorder {
     }
 
     pub fn stop(mut self) -> Res<PathBuf> {
-        self.pause()?;
+        if let Err(e) = self.pause() {
+            eprintln!("[snapjor] last part of the recording: {e}");
+        }
         let out = self.dir.join(format!("recording-{}.mp4", crate::store::now_ms()));
         match self.parts.as_slice() {
-            [only] => std::fs::rename(only, &out).map_err(err)?,
+            [only] if playable(only) => std::fs::rename(only, &out).map_err(err)?,
             parts => {
-                join(parts, &out)?;
-                parts.iter().try_for_each(std::fs::remove_file).map_err(err)?;
+                let good: Vec<_> = parts.iter().filter(|p| playable(p)).cloned().collect();
+                if good.is_empty() {
+                    return Err("The recording could not be saved".into());
+                }
+                join(&good, &out)?;
+                good.iter().try_for_each(std::fs::remove_file).map_err(err)?;
             }
         }
         Ok(out)
@@ -107,6 +113,12 @@ fn file_url(path: &Path) -> objc2::rc::Retained<NSURL> {
     NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()))
 }
 
+/// A part whose recording failed can be cut off, and must not take the good ones with it.
+#[allow(deprecated)] // See `join`.
+fn playable(part: &Path) -> bool {
+    unsafe { AVURLAsset::URLAssetWithURL_options(&file_url(part), None).duration().value > 0 }
+}
+
 /// Put the segments one after another without encoding them again.
 #[allow(deprecated)] // The replacements are async only, and this already runs on a worker thread.
 fn join(parts: &[PathBuf], out: &Path) -> Res<()> {
@@ -126,5 +138,19 @@ fn join(parts: &[PathBuf], out: &Path) -> Res<()> {
         export.exportAsynchronouslyWithCompletionHandler(&RcBlock::new(move || { let _ = tx.send(()); }));
         rx.recv().map_err(err)?;
         if export.status() == AVAssetExportSessionStatus::Completed { Ok(()) } else { Err(export.error().map(ns).unwrap_or("Joining the recording failed".into())) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cut_off_part_is_not_playable() {
+        let dir = tempfile::tempdir().unwrap();
+        let part = dir.path().join("part.mp4");
+        assert!(!playable(&part));
+        std::fs::write(&part, b"cut off").unwrap();
+        assert!(!playable(&part));
     }
 }

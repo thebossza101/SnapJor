@@ -1,5 +1,6 @@
 //! Capture history, JSON settings and the searchable memory index.
 //! File formats match the Windows app, so a captures folder can be copied between the two.
+use crate::image_ops::{decode, encode_png};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use chrono::{Local, TimeZone};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -8,6 +9,7 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{fs, io};
 
 pub type Res<T> = Result<T, String>;
@@ -69,7 +71,9 @@ pub fn png_file_size(path: &Path) -> Option<(u32, u32)> {
 /// New files are private to this user, and existing ones keep their permissions.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Res<()> {
     let name = path.file_name().and_then(|n| n.to_str()).ok_or("Invalid path")?;
-    let tmp = path.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
+    // Unique, because several threads can save the same file at once.
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    let tmp = path.with_file_name(format!(".{name}.{}-{}.tmp", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed)));
     let _ = fs::remove_file(&tmp); // left over from a crash, and `mode` only applies to a new file
     let write = || {
         fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?.write_all(bytes)?;
@@ -90,6 +94,11 @@ fn sorted(list: Vec<Value>) -> Vec<Value> {
     let mut out = list;
     out.sort_by_key(|v| std::cmp::Reverse(key(v)));
     out
+}
+
+/// Opened and dropped pictures can be JPEG, WebP or GIF, but the library holds PNG files.
+fn as_png(bytes: Vec<u8>) -> Res<Vec<u8>> {
+    if png_size(&bytes).is_some() { Ok(bytes) } else { encode_png(&decode(&bytes)?.to_rgba8()) }
 }
 
 fn safe_id(id: &str) -> Option<String> {
@@ -169,7 +178,7 @@ impl Store {
     }
 
     fn write_thumb(&self, id: &str, png: &[u8]) -> Res<String> {
-        let img = image::load_from_memory(png).map_err(err)?;
+        let img = decode(png)?;
         let img = if img.width() > 320 { img.thumbnail(320, u32::MAX) } else { img };
         let mut jpg = Vec::new();
         image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpg, 78).encode_image(&img.to_rgb8()).map_err(err)?;
@@ -207,7 +216,7 @@ impl Store {
     }
 
     pub fn save_capture(&self, url: &str) -> Res<Value> {
-        let png = decode_data_url(url)?;
+        let png = as_png(decode_data_url(url)?)?;
         let record = self.save_png(&png)?;
         let thumb = self.write_thumb(&id_of(&record), &png).unwrap_or_else(|_| url.to_owned());
         Ok(with(&record, json!({ "thumbDataUrl": thumb, "dataUrl": url, "isThumbOnly": false })))
@@ -217,7 +226,8 @@ impl Store {
         let row = |item: &Value| {
             let file = self.capture_path(item)?;
             let id = id_of(item);
-            let thumb = self.thumb(&id, &file).ok()?;
+            // A capture without a preview still belongs in the list.
+            let thumb = self.thumb(&id, &file).unwrap_or_default();
             Some(with(item, json!({
                 "id": id, "timestamp": timestamp(item), "isoDate": self.iso(item),
                 "pinned": item["pinned"].as_bool().unwrap_or(false),
@@ -245,8 +255,7 @@ impl Store {
     pub fn update_capture(&self, id: &str, url: &str, project: Option<&Value>) -> Res<Value> {
         let list = self.list()?;
         let item = list.iter().find(|i| id_of(i) == id).ok_or("Item not found")?;
-        let png = decode_data_url(url)?;
-        png_size(&png).ok_or("Not a PNG image")?;
+        let png = as_png(decode_data_url(url)?)?;
         write_atomic(&self.capture_path(item).ok_or("File not found")?, &png)?;
         let path = self.project_path(id).ok_or("Invalid capture id")?;
         match project {
@@ -500,5 +509,32 @@ mod tests {
         assert_eq!(hits(json!({ "query": "\"*(" })), 0);
         assert_eq!(hits(json!({ "tags": ["other"] })), 0);
         assert_eq!(s.memory(&id).unwrap().unwrap()["tags"], json!(["Sales"]));
+    }
+
+    #[test]
+    fn saves_from_many_threads_do_not_break_each_other() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path().into()).unwrap();
+        std::thread::scope(|scope| {
+            for n in 0..4 {
+                let store = &store;
+                scope.spawn(move || (0..100).for_each(|i| store.save_config("a.json", &json!({ "n": n, "i": i })).unwrap()));
+            }
+        });
+        assert_eq!(store.config("a.json", json!({}))["i"], 99);
+    }
+
+    #[test]
+    fn other_picture_formats_are_kept_as_png_and_a_broken_one_stays_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path().into()).unwrap();
+        let mut jpg = io::Cursor::new(vec![]);
+        image::RgbImage::new(8, 4).write_to(&mut jpg, image::ImageFormat::Jpeg).unwrap();
+        let saved = store.save_capture(&data_url("image/jpeg", jpg.get_ref())).unwrap();
+        assert_eq!(png_file_size(&store.capture_path(&saved).unwrap()), Some((8, 4)));
+        assert!(store.save_capture(&data_url("image/jpeg", b"nonsense")).is_err());
+        fs::write(store.capture_path(&saved).unwrap(), b"broken").unwrap();
+        fs::remove_file(store.thumb_path(&id_of(&saved)).unwrap()).unwrap();
+        assert_eq!(store.history().unwrap().len(), 1);
     }
 }

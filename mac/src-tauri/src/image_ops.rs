@@ -373,7 +373,18 @@ pub fn note_card(args: &Value) -> Res<(RgbaImage, u32, u32)> {
 }
 
 pub fn open(path: &Path) -> Res<RgbaImage> {
-    Ok(image::open(path).map_err(err)?.to_rgba8())
+    Ok(decode(&std::fs::read(path).map_err(err)?)?.to_rgba8())
+}
+
+/// Without the default 512 MB limit, which long scrolling captures exceed, and turned the way the camera held it.
+pub fn decode(bytes: &[u8]) -> Res<image::DynamicImage> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().map_err(err)?;
+    reader.no_limits();
+    let mut decoder = reader.into_decoder().map_err(err)?;
+    let orientation = image::ImageDecoder::orientation(&mut decoder).map_err(err)?;
+    let mut img = image::DynamicImage::from_decoder(decoder).map_err(err)?;
+    img.apply_orientation(orientation);
+    Ok(img)
 }
 
 pub fn encode_png(img: &RgbaImage) -> Res<Vec<u8>> {

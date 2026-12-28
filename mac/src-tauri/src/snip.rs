@@ -212,8 +212,16 @@ fn broadcast(app: &App, payload: Value) {
     labels.iter().for_each(|l| send(app, l, "cross-drag-update", payload.clone()));
 }
 
-pub fn drag_start(app: &App) -> Value {
-    let from = cursor();
+/// A point on the page as a point on the desktop.
+fn on_desktop(window: &WebviewWindow, page: &Value) -> (f64, f64) {
+    match (app::frame(window), page["x"].as_f64(), page["y"].as_f64()) {
+        (Some(f), Some(x), Some(y)) => (f.x + x, f.y + y),
+        _ => cursor(),
+    }
+}
+
+pub fn drag_start(app: &App, window: &WebviewWindow, page: &Value) -> Value {
+    let from = on_desktop(window, page);
     lock(&app.state::<Core>().snip).drag = Some(from);
     let app = app.clone();
     std::thread::spawn(move || {
@@ -236,11 +244,11 @@ pub fn drag_cancel(app: &App) {
     broadcast(app, json!({ "active": false }));
 }
 
-pub fn drag_finish(app: &App) -> Value {
+pub fn drag_finish(app: &App, window: &WebviewWindow, page: &Value) -> Value {
     let from = lock(&app.state::<Core>().snip).drag;
     drag_cancel(app);
     let Some(from) = from else { return json!({ "ok": false, "moved": false }) };
-    let (moved, r) = between(from, cursor());
+    let (moved, r) = between(from, on_desktop(window, page));
     if !moved || r.w < 10.0 || r.h < 10.0 {
         return json!({ "ok": true, "moved": false, "globalRect": short(&r) });
     }
