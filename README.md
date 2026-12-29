@@ -20,6 +20,8 @@
 
 **SnapJor** is a fast, free, portable screen capture, scrolling stitcher, smart annotator, screen recorder, and **zero-dependency Built-in AI / MCP Server** for **Windows 10 & 11 (64-bit)**.
 
+> **🍎 macOS 15+ (Apple silicon):** a native Rust version lives in [`mac/`](mac/README.md).
+
 > **🌐 Official Download Portal (All Versions):** **[https://snapjor.work/](https://snapjor.work/)** *(Dark/Light theme · EN/TH · Live multi-version archive)*
 
 ---

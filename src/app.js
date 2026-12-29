@@ -170,7 +170,8 @@ class SnapJorApp {
       chkAutoStart.onchange = async () => {
         const enabled = await window.snapjorAPI.setAutoStart(chkAutoStart.checked);
         chkAutoStart.checked = !!enabled;
-        this.showToast(enabled ? '🚀 ตั้งค่าเปิดพร้อม Windows อัตโนมัติแล้ว' : 'ปิดการเปิดพร้อม Windows แล้ว');
+        const system = window.snapjorAPI.platform === 'darwin' ? 'macOS' : 'Windows';
+        this.showToast(enabled ? `🚀 ตั้งค่าเปิดพร้อม ${system} อัตโนมัติแล้ว` : `ปิดการเปิดพร้อม ${system} แล้ว`);
       };
 
       if (window.snapjorAPI.onAutoStartChanged) {
@@ -1195,6 +1196,8 @@ class SnapJorApp {
   // Helper: Match a KeyboardEvent against an Electron accelerator string
   matchesAccelerator(e, accelerator) {
     if (!accelerator) return false;
+    // On a Mac Ctrl+Q captures but Cmd+Q quits, so the two keys must not be mixed up
+    if (window.snapjorAPI?.platform === 'darwin' && e.metaKey !== /(^|\+)Command(\+|$)/.test(accelerator)) return false;
     const parts = accelerator.split('+').map(p => p.trim());
 
     const needCtrl = parts.some(p => ['commandorcontrol', 'control', 'ctrl', 'cmd', 'command'].includes(p.toLowerCase()));
@@ -1425,10 +1428,27 @@ class SnapJorApp {
     };
 
     if (closeVid) closeVid.onclick = hideVideoModal;
-    if (discardVid) discardVid.onclick = hideVideoModal;
+    if (discardVid) {
+      discardVid.onclick = () => {
+        hideVideoModal();
+        const file = this.capture.recordedVideoFile;
+        if (file) window.snapjorAPI.discardRecording(file.path);
+      };
+    }
 
     if (saveVid) {
       saveVid.onclick = async () => {
+        const file = this.capture.recordedVideoFile;
+        if (file) {
+          const res = await window.snapjorAPI.saveRecording({
+            path: file.path,
+            defaultName: `SnapJor-Record-${new Date().toISOString().replace(/[:.]/g, '-')}.mp4`
+          });
+          if (res.canceled) return;
+          this.showToast(res.success ? 'บันทึกไฟล์วิดีโอเรียบร้อยแล้ว!' : 'เกิดข้อผิดพลาด: ' + res.error);
+          if (res.success) hideVideoModal();
+          return;
+        }
         if (!this.capture.recordedVideoBlob) return;
         const arrayBuf = await this.capture.recordedVideoBlob.arrayBuffer();
         const defaultName = `SnapJor-Record-${new Date().toISOString().replace(/[:.]/g, '-')}.webm`;
@@ -3431,6 +3451,7 @@ class SnapJorApp {
     if (!accelerator) return '';
     return accelerator
       .replace(/CommandOrControl|Control/g, 'Ctrl')
+      .replace(/Command/g, 'Cmd')
       .replace(/\+/g, ' + ');
   }
 
@@ -3493,6 +3514,7 @@ class SnapJorApp {
     const isPrintScreenEvent = (e) =>
       e.code === 'PrintScreen' || e.key === 'PrintScreen' || e.keyCode === 44;
 
+    const isMac = window.snapjorAPI?.platform === 'darwin';
     const formatRecordedShortcut = (e) => {
       // Ignore bare modifier / hardware Fn keys
       if (['Control', 'Shift', 'Alt', 'Meta', 'Fn', 'FnLock'].includes(e.key)) {
@@ -3500,7 +3522,8 @@ class SnapJorApp {
       }
 
       let parts = [];
-      if (e.ctrlKey || e.metaKey) parts.push('Ctrl');
+      if (e.ctrlKey || (e.metaKey && !isMac)) parts.push('Ctrl');
+      if (e.metaKey && isMac) parts.push('Cmd');
       if (e.altKey) parts.push('Alt');
       if (e.shiftKey) parts.push('Shift');
 
@@ -3626,6 +3649,7 @@ class SnapJorApp {
             .split(/\s*\+\s*/)
             .map(p => {
               const low = p.toLowerCase();
+              if (isMac && (low === 'cmd' || low === 'command')) return 'Command';
               if (low === 'ctrl' || low === 'control' || low === 'cmd' || low === 'command') return 'CommandOrControl';
               if (low === 'alt') return 'Alt';
               if (low === 'shift') return 'Shift';
@@ -3652,7 +3676,7 @@ class SnapJorApp {
             this.updateShortcutsTitlebarBadge();
             const disp = this.formatShortcutForDisplay(captureVal);
             if (res.registered && res.registered.capture === false) {
-              if (captureVal.toLowerCase().includes('printscreen')) {
+              if (!isMac && captureVal.toLowerCase().includes('printscreen')) {
                 this.showToast('⚠️ บันทึกแล้ว แต่ Windows ดึงปุ่ม PrintScreen ไปก่อน — ปิด "Use the Print screen key to open screen capture" ใน Windows Settings > Accessibility > Keyboard');
               } else {
                 this.showToast(`⚠️ บันทึก [${disp}] แล้ว แต่ไม่สามารถลงทะเบียนคีย์ลัดได้ (อาจซ้ำกับโปรแกรมอื่นหรือระบบ)`);

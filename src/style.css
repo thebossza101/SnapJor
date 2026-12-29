@@ -53,6 +53,7 @@ body {
   height: 100vh;
   width: 100vw;
   overflow: hidden;
+  -webkit-user-select: none;
   user-select: none;
   display: flex;
   flex-direction: column;
@@ -448,6 +449,7 @@ body {
   border-radius: 6px;
   cursor: pointer;
   transition: all 0.15s ease;
+  -webkit-user-select: none;
   user-select: none;
 }
 
@@ -771,6 +773,7 @@ body {
   font-size: 11px;
   font-weight: 600;
   color: var(--text-dim);
+  -webkit-user-select: none;
   user-select: none;
   margin-right: 2px;
 }
@@ -971,6 +974,7 @@ body {
   background: rgba(241, 245, 249, 0.72);
   backdrop-filter: blur(4px);
   display: none;
+  -webkit-user-select: none;
   user-select: none;
   transition: background 0.15s ease;
 }
@@ -2069,6 +2073,7 @@ body {
   line-height: 1.5;
   overflow-x: auto;
   max-height: 165px;
+  -webkit-user-select: text;
   user-select: text;
 }
 
@@ -2351,6 +2356,7 @@ body {
   z-index: 2500;
   animation: slideDown 0.25s ease-out;
   cursor: grab;
+  -webkit-user-select: none;
   user-select: none;
 }
 .recorder-hud:active {
@@ -3604,6 +3610,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  -webkit-user-select: none;
   user-select: none;
   animation: ctxPopIn 0.12s cubic-bezier(0.2, 0.8, 0.2, 1);
 }

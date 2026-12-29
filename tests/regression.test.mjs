@@ -630,3 +630,49 @@ test('14. Issue #20: WinScroll helper switches stdout to UTF-8 before its first 
   assert.ok(enc > 0 && enc < mainJs.indexOf('Write-Output "READY"'), 'UTF-8 must be set before READY is written');
   assert.ok(mainJs.includes("scrollHelperProc.stdout.setEncoding('utf8')"), 'Helper stdout must decode split multi-byte characters');
 });
+
+// ===========================================================================
+// 15-16. macOS app (mac/) branches in the shared UI
+// ===========================================================================
+test('15. Smooth blur still hides the area where the canvas has no filter (WebKit)', () => {
+  const { sandbox, makeCanvas } = loadEditorSandbox();
+  const { BlurAnnotation } = sandbox.__TOOLS__;
+  const image = makeCanvas(800, 600);
+  const drawnFrom = (filter) => {
+    const canvas = makeCanvas(800, 600);
+    if (filter) canvas._ctx.filter = filter;
+    new BlurAnnotation(100, 100, 200, 80, { radius: 10, blurType: 'blur' }).draw(canvas._ctx, image);
+    return { ctx: canvas._ctx, source: canvas._ctx._ops.find((op) => op[0] === 'drawImage')[1] };
+  };
+  const webkit = drawnFrom(null);
+  assert.notEqual(webkit.source, image, 'the sharp picture must not be drawn');
+  assert.deepEqual([webkit.source.width, webkit.source.height], [26, 14]);
+  const chromium = drawnFrom('none');
+  assert.equal(chromium.source, image);
+  assert.equal(chromium.ctx.filter, 'blur(10px)');
+});
+
+test('16. A native recorder drives the same recording UI and hands over a file', async () => {
+  const calls = [];
+  let tick;
+  let clock = 0;
+  const element = () => ({ style: {}, classList: { add() {}, remove() {} }, addEventListener() {}, play: async () => {}, pause() {} });
+  const elements = { 'modal-video-preview': element(), 'preview-video-player': element() };
+  const recorder = { state: 'recording', stop() { this.state = 'inactive'; this.onstop({ path: '/r.mp4', url: 'asset://r.mp4' }); } };
+  const sandbox = {
+    console, setInterval: (run) => { tick = run; return 1; }, clearInterval() {}, Date: { now: () => clock },
+    document: { getElementById: (id) => elements[id] || null, querySelector: () => null },
+    window: { addEventListener() {}, snapjorAPI: { showRecorderHud: async () => calls.push('show'), hideRecorderHud: async () => calls.push('hide'), createRecorder: async () => recorder } }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(`${readText('src/capture.js')}\n;globalThis.Capture = SnapJorCapture;`, sandbox);
+  const capture = new sandbox.Capture({ showToast: (text) => calls.push(text) });
+  await capture.startRecording();
+  const secondsAt = (time, paused) => { clock = time; capture.isPaused = paused; tick(); return capture.recordSeconds; };
+  assert.deepEqual([secondsAt(2000, false), secondsAt(7000, true), secondsAt(9000, false), secondsAt(3609000, false)], [2, 2, 4, 64], 'late ticks count in full, a pause and sleep do not');
+  capture.stopRecording();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual([calls[0], calls.at(-1)], ['show', 'hide']);
+  assert.equal(elements['preview-video-player'].src, 'asset://r.mp4');
+  assert.equal(capture.recordedVideoFile.path, '/r.mp4');
+});

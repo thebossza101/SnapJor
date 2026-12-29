@@ -156,6 +156,11 @@ class SnapJorCapture {
   // 3. CAPTURE SOURCE BY ELECTRON SOURCE ID
   async captureSourceById(sourceId) {
     try {
+      if (window.snapjorAPI?.captureSource) {
+        this.app.onNewCapture(await window.snapjorAPI.captureSource(sourceId));
+        return;
+      }
+
       // Hide SnapJor window so it doesn't appear in the screenshot
       if (window.snapjorAPI && window.snapjorAPI.hideWindow) {
         await window.snapjorAPI.hideWindow();
@@ -349,6 +354,14 @@ class SnapJorCapture {
         await window.snapjorAPI.showRecorderHud();
       }
 
+      if (window.snapjorAPI?.createRecorder) {
+        this.mediaRecorder = await window.snapjorAPI.createRecorder();
+        this.mediaRecorder.onstop = (file) => this.onRecordingStopped(file);
+        this.mediaRecorder.onerror = (err) => this.onRecorderError(err);
+        this.onRecordingStarted();
+        return;
+      }
+
       let videoStream;
       if (window.snapjorAPI && window.snapjorAPI.getSources) {
         const sources = await window.snapjorAPI.getSources(['screen']);
@@ -432,31 +445,7 @@ class SnapJorCapture {
       };
 
       this.mediaRecorder.start(1000); // 1-second chunks
-
-      // UI state
-      const recordBtn = document.getElementById('btn-record-video');
-      const recordBtnText = document.getElementById('record-btn-text');
-      const hud = document.getElementById('recorder-hud');
-      const hudStatus = document.getElementById('hud-status');
-      const hudDot = document.querySelector('.hud-dot');
-      const pauseBtn = document.getElementById('btn-hud-pause');
-
-      if (recordBtn) recordBtn.classList.add('recording');
-      if (recordBtnText) recordBtnText.textContent = 'Stop Recording';
-      // Only show in-window HUD if Electron floating desktop HUD is unavailable
-      if (hud) hud.style.display = (window.snapjorAPI && window.snapjorAPI.showRecorderHud) ? 'none' : 'flex';
-      if (hudStatus) hudStatus.textContent = 'REC';
-      if (hudDot) hudDot.style.animation = '';
-      if (pauseBtn) {
-        pauseBtn.title = 'พักชั่วคราว (Pause)';
-        pauseBtn.innerHTML = '<svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>';
-      }
-
-      this.startTimer();
-      if (window.snapjorAPI && window.snapjorAPI.updateRecorderHudState) {
-        window.snapjorAPI.updateRecorderHudState({ timerText: '00:00', paused: false });
-      }
-      this.app.showToast('เริ่มบันทึกวิดีโอหน้าจอแล้ว...');
+      this.onRecordingStarted();
     } catch (err) {
       console.error('Failed to start recording:', err);
       if (window.snapjorAPI && window.snapjorAPI.hideRecorderHud) {
@@ -465,6 +454,42 @@ class SnapJorCapture {
       this.app.showToast('ไม่สามารถบันทึกวิดีโอได้: ' + err.message);
       this.stopRecording();
     }
+  }
+
+  async onRecorderError(err) {
+    console.error('Recorder error:', err);
+    this.app.showToast('ไม่สามารถบันทึกวิดีโอได้: ' + err.message);
+    if (this.mediaRecorder.state !== 'inactive') {
+      this.stopRecording(); // keeps what was recorded so far
+    } else {
+      await window.snapjorAPI.hideRecorderHud();
+    }
+  }
+
+  onRecordingStarted() {
+    const recordBtn = document.getElementById('btn-record-video');
+    const recordBtnText = document.getElementById('record-btn-text');
+    const hud = document.getElementById('recorder-hud');
+    const hudStatus = document.getElementById('hud-status');
+    const hudDot = document.querySelector('.hud-dot');
+    const pauseBtn = document.getElementById('btn-hud-pause');
+
+    if (recordBtn) recordBtn.classList.add('recording');
+    if (recordBtnText) recordBtnText.textContent = 'Stop Recording';
+    // Only show in-window HUD if Electron floating desktop HUD is unavailable
+    if (hud) hud.style.display = (window.snapjorAPI && window.snapjorAPI.showRecorderHud) ? 'none' : 'flex';
+    if (hudStatus) hudStatus.textContent = 'REC';
+    if (hudDot) hudDot.style.animation = '';
+    if (pauseBtn) {
+      pauseBtn.title = 'พักชั่วคราว (Pause)';
+      pauseBtn.innerHTML = '<svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>';
+    }
+
+    this.startTimer();
+    if (window.snapjorAPI && window.snapjorAPI.updateRecorderHudState) {
+      window.snapjorAPI.updateRecorderHudState({ timerText: '00:00', paused: false });
+    }
+    this.app.showToast('เริ่มบันทึกวิดีโอหน้าจอแล้ว...');
   }
 
   stopRecording() {
@@ -547,9 +572,15 @@ class SnapJorCapture {
     if (timerElem) timerElem.textContent = '00:00';
 
     if (this.recordTimerInterval) clearInterval(this.recordTimerInterval);
+    // By the clock: macOS runs the timers of a hidden page less often than asked.
+    let recorded = 0;
+    let last = Date.now();
     this.recordTimerInterval = setInterval(() => {
+      const now = Date.now();
+      if (!this.isPaused) recorded += Math.min(now - last, 60000); // a longer gap is sleep
+      last = now;
       if (!this.isPaused) {
-        this.recordSeconds++;
+        this.recordSeconds = Math.round(recorded / 1000);
         const mins = Math.floor(this.recordSeconds / 60).toString().padStart(2, '0');
         const secs = (this.recordSeconds % 60).toString().padStart(2, '0');
         const txt = `${mins}:${secs}`;
@@ -568,17 +599,18 @@ class SnapJorCapture {
     }
   }
 
-  async onRecordingStopped() {
+  async onRecordingStopped(file = null) {
     if (window.snapjorAPI && window.snapjorAPI.hideRecorderHud) {
       await window.snapjorAPI.hideRecorderHud();
     }
-    if (!this.recordedChunks || this.recordedChunks.length === 0) {
+    if (!file && (!this.recordedChunks || this.recordedChunks.length === 0)) {
       this.app.showToast('ไม่มีข้อมูลวิดีโอที่บันทึก');
       return;
     }
-    const blob = new Blob(this.recordedChunks, { type: 'video/webm' });
-    const videoUrl = URL.createObjectURL(blob);
+    const blob = file ? null : new Blob(this.recordedChunks, { type: 'video/webm' });
+    const videoUrl = file ? file.url : URL.createObjectURL(blob);
     this.recordedVideoBlob = blob;
+    this.recordedVideoFile = file;
 
     const modal = document.getElementById('modal-video-preview');
     const player = document.getElementById('preview-video-player');

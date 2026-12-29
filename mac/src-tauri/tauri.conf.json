@@ -1,0 +1,40 @@
+{
+  "productName": "SnapJor",
+  "identifier": "work.snapjor.mac",
+  "build": {
+    "frontendDist": "../../src"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "macOSPrivateApi": true,
+    "windows": [],
+    "security": {
+      "csp": null,
+      "assetProtocol": {
+        "enable": true,
+        "scope": [
+          "$HOME/Library/Application Support/SnapJor/recordings/*"
+        ]
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "app"
+    ],
+    "icon": [
+      "icons/icon.png"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "15.0",
+      "signingIdentity": "-"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEI4NkVDOTQxNTMwQzIzNzYKUldSMkl3eFRRY2x1dUZIQTl1ckFRQmRxeDE5WnVoYkE2RnBvQVpybTFWU1g2cDVHSG9HL0lxblcK",
+      "endpoints": []
+    }
+  }
+}

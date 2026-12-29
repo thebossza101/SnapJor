@@ -1260,11 +1260,22 @@ class BlurAnnotation extends AnnotationItem {
       const sy = Math.max(0, Math.floor(this.y - pad));
       const sw = srcW > 0 ? Math.max(1, Math.min(srcW - sx, Math.ceil(this.width + pad * 2))) : this.width;
       const sh = srcH > 0 ? Math.max(1, Math.min(srcH - sy, Math.ceil(this.height + pad * 2))) : this.height;
-      ctx.filter = `blur(${this.radius}px)`;
-      if (sw > 0 && sh > 0) {
-        ctx.drawImage(bgImage, sx, sy, sw, sh, sx, sy, sw, sh);
+      if (ctx.filter === undefined && sw > 0 && sh > 0) {
+        // WebKit has no canvas filter: shrink and stretch smoothly, which loses the hidden details all the same
+        const small = document.createElement('canvas');
+        small.width = Math.max(1, Math.round(sw / this.radius));
+        small.height = Math.max(1, Math.round(sh / this.radius));
+        const smallCtx = small.getContext('2d');
+        smallCtx.imageSmoothingQuality = ctx.imageSmoothingQuality = 'high';
+        smallCtx.drawImage(bgImage, sx, sy, sw, sh, 0, 0, small.width, small.height);
+        ctx.drawImage(small, 0, 0, small.width, small.height, sx, sy, sw, sh);
       } else {
-        ctx.drawImage(bgImage, 0, 0);
+        ctx.filter = `blur(${this.radius}px)`;
+        if (sw > 0 && sh > 0) {
+          ctx.drawImage(bgImage, sx, sy, sw, sh, sx, sy, sw, sh);
+        } else {
+          ctx.drawImage(bgImage, 0, 0);
+        }
       }
     }
 
