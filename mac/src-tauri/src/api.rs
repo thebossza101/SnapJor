@@ -5,7 +5,7 @@ use crate::macos::on_main;
 use crate::recorder::Recorder;
 use crate::screen::{self, displays};
 use crate::store::{data_url, decode_data_url, err, id_of, text, Res};
-use crate::{clipboard, control, hotkeys, snip, tray, update, widget};
+use crate::{clipboard, control, hotkeys, permission, snip, tray, update, widget};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -74,7 +74,7 @@ fn dispatch(app: &App, window: &WebviewWindow, channel: &str, arg: &Value) -> Re
         "send-scroll-step" => done(snip::nudge(arg)),
         "finish-snip" => done(snip::finish(app, word)),
         "cancel-snip" => done(snip::cancel(app)),
-        "get-sources" => sources(arg),
+        "get-sources" => sources(app, arg),
         "capture-source" => capture_source(app, word),
 
         "show-recorder-hud" => done(app::show_hud(app)),
@@ -198,9 +198,9 @@ fn thumbnail(image: Res<image::RgbaImage>) -> Res<String> {
     Ok(data_url("image/png", &encode_png(&small)?))
 }
 
-fn sources(types: &Value) -> Res<Value> {
-    if !screen::allowed() {
-        return Err("SnapJor needs Screen Recording permission (System Settings > Privacy & Security)".into());
+fn sources(app: &App, types: &Value) -> Res<Value> {
+    if !permission::screen(app) {
+        return Err("SnapJor needs Screen Recording permission".into());
     }
     let wants = |kind: &str| types.as_array().is_none_or(|t| t.iter().any(|t| t == kind));
     let screens = if wants("screen") { displays() } else { vec![] };
@@ -241,8 +241,8 @@ fn record(app: &App, channel: &str) -> Res<Value> {
     let mut slot = lock(&core.recorder);
     match channel {
         "recorder-start" => {
-            if !screen::allowed() {
-                return Err("SnapJor needs Screen Recording permission (System Settings > Privacy & Security)".into());
+            if !permission::screen(app) {
+                return Err("SnapJor needs Screen Recording permission".into());
             }
             let display = *displays().first().ok_or("No display found")?;
             *slot = Some(Recorder::start(app, display, app::hidden_from_capture(app), &recordings(&core))?);

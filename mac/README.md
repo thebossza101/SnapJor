@@ -8,7 +8,7 @@ Needs macOS 15 or later on Apple silicon.
 
 1. Unpack `SnapJor_<version>_aarch64.app.tar.gz` and move `SnapJor.app` to Applications.
 2. The app is not notarized by Apple. The first time, open it, then choose **Open Anyway** in System Settings > Privacy & Security.
-3. Allow what you use in System Settings > Privacy & Security, then reopen SnapJor:
+3. Allow what you use, then reopen SnapJor. When Screen Recording or Accessibility is missing, SnapJor shows a button that opens the right page of System Settings > Privacy & Security:
 
 | Permission | For |
 | :--- | :--- |

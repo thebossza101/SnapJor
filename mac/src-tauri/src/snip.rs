@@ -5,7 +5,7 @@ use crate::input::{self, Glide};
 use crate::macos::{self, on_main, OVERLAY};
 use crate::screen::{self, cursor, displays, Live, Rect};
 use crate::store::{data_url, err, text, Res};
-use crate::{clipboard, hotkeys, widget};
+use crate::{clipboard, hotkeys, permission, widget};
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -30,6 +30,9 @@ fn label(display: u32) -> String {
 }
 
 pub fn start(app: &App, mode: &str) -> Res<()> {
+    if !permission::screen(app) {
+        return Ok(());
+    }
     let core = app.state::<Core>();
     {
         let mut snip = lock(&core.snip);
@@ -51,20 +54,7 @@ pub fn start(app: &App, mode: &str) -> Res<()> {
     result
 }
 
-fn permission(app: &App) -> Res<()> {
-    if screen::allowed() {
-        return Ok(());
-    }
-    let english = app::english(&app.state::<Core>().store);
-    Err(if english {
-        "SnapJor needs Screen Recording permission: System Settings > Privacy & Security > Screen & System Audio Recording, then reopen SnapJor"
-    } else {
-        "SnapJor ต้องได้รับสิทธิ์บันทึกหน้าจอ: System Settings > Privacy & Security > Screen & System Audio Recording แล้วเปิด SnapJor ใหม่"
-    }.into())
-}
-
 fn open(app: &App, mode: &str) -> Res<()> {
-    permission(app)?;
     let core = app.state::<Core>();
     close(app, None);
     let (_, focused) = app::main_state(app);
@@ -182,13 +172,18 @@ pub fn copy(app: &App, url: &str) -> Res<()> {
 }
 
 pub fn fullscreen(app: &App) -> Res<()> {
+    if !permission::screen(app) {
+        return Ok(());
+    }
     let url = data_url("image/png", &capture_now(app)?);
     finish(app, &url)
 }
 
 /// PNG of the display under the pointer, without our own windows.
 pub fn capture_now(app: &App) -> Res<Vec<u8>> {
-    permission(app)?;
+    if !permission::screen(app) {
+        return Err("SnapJor needs Screen Recording permission".into());
+    }
     encode_png(&screen::capture(&screen::display_at(cursor())?, &app::hidden_from_capture(app))?)
 }
 
@@ -310,14 +305,11 @@ fn scroll_args(args: &Value) -> Res<(f64, f64, bool, u64)> {
 
 pub fn glide(app: &App, args: &Value) -> Res<()> {
     let (x, y, vertical, strategy) = scroll_args(args)?;
+    // The overlay would cover the dialog.
     if !input::allowed() {
         cancel(app)?;
-        let english = app::english(&app.state::<Core>().store);
-        return Err(if english {
-            "Auto-scroll needs Accessibility permission: System Settings > Privacy & Security > Accessibility"
-        } else {
-            "การเลื่อนอัตโนมัติต้องได้รับสิทธิ์ Accessibility: System Settings > Privacy & Security > Accessibility"
-        }.into());
+        permission::ask_accessibility(app);
+        return Ok(());
     }
     let core = app.state::<Core>();
     let mut snip = lock(&core.snip);

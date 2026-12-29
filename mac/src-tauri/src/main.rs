@@ -8,6 +8,7 @@ mod image_ops;
 mod input;
 mod macos;
 mod mcp;
+mod permission;
 mod phone;
 mod recorder;
 mod screen;
