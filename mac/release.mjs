@@ -71,7 +71,7 @@ async function main() {
   const manifest = {
     version,
     pub_date: new Date().toISOString(),
-    platforms: { 'darwin-aarch64': { url: `${base}/download/mac-v${version}/${name}`, signature: fs.readFileSync(`${archive}.sig`, 'utf8') } },
+    platforms: { 'darwin-aarch64': { url: `${base}/download/v${version}/${name}`, signature: fs.readFileSync(`${archive}.sig`, 'utf8') } },
     releaseDate,
     changelog,
     versions: [{ version, releaseDate, changelog }, ...older]
@@ -80,7 +80,8 @@ async function main() {
   fs.writeFileSync(info, JSON.stringify(manifest, null, 2));
 
   console.log(`\nReady: ${out}\nTo publish, run in this order:
-  gh release create mac-v${version} -R ${repo} --latest=false --title "SnapJor for macOS ${version}" --notes "" "${archive}" "${info}"
+  gh release view v${version} -R ${repo} >/dev/null 2>&1 || gh release create v${version} -R ${repo} --title "SnapJor v${version}" --notes ""
+  gh release upload v${version} -R ${repo} "${archive}" "${info}"
   gh release view mac-latest -R ${repo} >/dev/null 2>&1 || gh release create mac-latest -R ${repo} --latest=false --title "SnapJor for macOS: newest version" --notes "Read by the in-app updater."
   gh release upload mac-latest -R ${repo} --clobber "${info}"`);
 }

@@ -1,6 +1,6 @@
-//! In-app updates and rollback. Every version is a GitHub Release `mac-v<version>` holding
+//! In-app updates and rollback. Every version is a GitHub Release `v<version>`, shared with Windows, holding
 //! `mac-version.json` and an archive signed with our key, so a changed repo setting cannot install foreign code.
-//! The release `mac-latest` holds a copy of the newest `mac-version.json`: GitHub's own "latest" can be a Windows release.
+//! The release `mac-latest` holds a copy of the newest `mac-version.json`: GitHub's own "latest" can be a Windows-only release.
 use crate::app::{App, Core};
 use crate::store::{err, now_ms, text, Res, Store};
 use serde_json::{json, Value};
@@ -114,7 +114,7 @@ pub fn apply(app: &App, args: &Value) -> Res<Value> {
     let wanted = text(args, "version").to_owned();
     parts(&wanted).ok_or("Invalid version")?;
     let (set, now) = (settings(app), current(app));
-    let manifest = format!("{}/download/mac-v{wanted}/{MANIFEST}", releases(text(&set, "repo")));
+    let manifest = format!("{}/download/v{wanted}/{MANIFEST}", releases(text(&set, "repo")));
     let install = async {
         let updater = app.updater_builder().endpoints(vec![manifest.parse().map_err(err)?]).map_err(err)?
             .version_comparator(|current, update| update.version != current).build().map_err(err)?;
