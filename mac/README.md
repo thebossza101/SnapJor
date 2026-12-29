@@ -40,7 +40,7 @@ cargo test
 1. Set the new version in `mac/src-tauri/Cargo.toml` and `mac/version.json` (with date and changelog). A test checks that they match.
 2. Run `node mac/release.mjs`. It builds and signs into `mac/dist/<version>` and prints the commands that publish it.
 
-Signing needs these files, which are not in the repository. **Back them up**:
+Signing needs these files, which are not in the repository. **Back them up** in the [private Drive folder](https://drive.google.com/drive/folders/1dCqMycMA5o6HuLg5Y4TXbshM2466Sswe) (owner only, never share it):
 
 | File | If it is lost |
 | :--- | :--- |
